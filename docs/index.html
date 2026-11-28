@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wasm Forge: a tiny language that compiles to WebAssembly</title>
+<meta name="description" content="Write in Forge, compile to real WebAssembly in your browser, step through it with a live stack and memory debugger, and render a Mandelbrot set.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%276%27 fill=%27%231f6feb%27/%3E%3Cpath d=%27M6 9l4 14 6-10 6 10 4-14%27 stroke=%27white%27 stroke-width=%273%27 fill=none/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Wasm <span>Forge</span></h1>
+  <p>Write a small language, compile it to real WebAssembly in your browser, and watch the stack and memory move as it runs.</p>
+</header>
+
+<main>
+  <section class="panel" id="editor-panel">
+    <div class="bar">
+      <label>Example <select id="example"></select></label>
+      <button id="compile" class="primary">Compile</button>
+      <span id="status" class="status" role="status"></span>
+    </div>
+    <textarea id="source" spellcheck="false" aria-label="Forge source code"></textarea>
+    <div id="error" class="error" hidden></div>
+    <details class="help">
+      <summary>Language cheat sheet</summary>
+      <pre>fn name(a: i32, b: f64) -> f64 { ... }     types: i32, f64
+let x = 1;  let y: f64 = 2.5;  x = x + 1;
+if c { ... } else { ... }     while c { ... }     return v;
++ - * / %  &amp; | ^ &lt;&lt; &gt;&gt;  == != &lt; &lt;= &gt; &gt;=  &amp;&amp; ||  !
+x as f64     y as i32          (no implicit conversion)
+load_i32(addr) store_i32(addr, v) load_f64(addr) store_f64(addr, v)
+sqrt(x) abs(x) floor(x)                       f64 only
+Memory is 1 MiB of linear memory, addresses are byte offsets.</pre>
+    </details>
+  </section>
+
+  <section class="panel" id="output-panel">
+    <div class="tabs" role="tablist">
+      <button role="tab" data-tab="mandel" class="active">Mandelbrot</button>
+      <button role="tab" data-tab="debug">Debugger</button>
+      <button role="tab" data-tab="wat">WebAssembly text</button>
+    </div>
+
+    <div class="tab" id="tab-mandel">
+      <div class="bar">
+        <button id="render" class="primary">Render</button>
+        <label>Iterations <input id="iters" type="range" min="16" max="600" value="120"><output id="iters-out">120</output></label>
+        <button id="zoom-reset">Reset view</button>
+        <button id="compare">Race JavaScript</button>
+      </div>
+      <canvas id="canvas" width="480" height="320" aria-label="Mandelbrot set rendered by compiled WebAssembly"></canvas>
+      <p class="hint" id="mandel-info">Click the picture to zoom in, shift-click to zoom out.</p>
+      <p class="hint" id="mandel-missing" hidden>This tab needs the Mandelbrot example (a <code>render(w, h, cx, cy, scale, max)</code> function).</p>
+    </div>
+
+    <div class="tab" id="tab-debug" hidden>
+      <div class="bar">
+        <label>Function <select id="dbg-fn"></select></label>
+        <label>Arguments <input id="dbg-args" type="text" size="16" placeholder="e.g. 5 or 84, 36"></label>
+        <button id="dbg-start" class="primary">Start</button>
+      </div>
+      <div class="bar">
+        <button id="dbg-step">Step</button>
+        <button id="dbg-step10">Step ×10</button>
+        <button id="dbg-play">Play</button>
+        <button id="dbg-end">Run to end</button>
+        <span id="dbg-state" class="status"></span>
+      </div>
+      <div class="dbg-grid">
+        <div class="box"><h3>Source</h3><div id="dbg-src" class="src"></div></div>
+        <div class="box"><h3>Instructions <small id="dbg-fname"></small></h3><div id="dbg-ins" class="ins"></div></div>
+        <div class="box"><h3>Value stack <small>(top first)</small></h3><div id="dbg-stack" class="stack"></div></div>
+        <div class="box"><h3>Locals</h3><div id="dbg-locals" class="locals"></div><h3>Call stack</h3><div id="dbg-calls" class="calls"></div></div>
+      </div>
+      <div class="box mem">
+        <h3>Linear memory <small>(bytes; yellow = just written, blue = non-zero)</small>
+          <label class="inline">from <input id="mem-base" type="number" min="0" step="64" value="0"></label>
+          <label class="inline"><input id="mem-follow" type="checkbox" checked> follow writes</label></h3>
+        <div id="dbg-mem" class="memgrid"></div>
+      </div>
+    </div>
+
+    <div class="tab" id="tab-wat" hidden>
+      <pre id="wat" class="wat"></pre>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <p>Forge source goes through a lexer, parser and type checker, then a code generator that writes the binary WebAssembly format by hand.
+  The result runs natively through the browser's <code>WebAssembly</code> engine. The debugger is a separate small interpreter that decodes the same bytes and runs them one instruction at a time. The test suite checks that it agrees with the real engine.</p>
+  <p><a href="https://github.com/Abhisheksinghh23/wasmforge">Source code</a></p>
+</footer>
+<script type="module" src="js/ui.js"></script>
+</body>
+</html>

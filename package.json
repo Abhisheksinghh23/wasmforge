@@ -1,0 +1,14 @@
+{
+  "name": "wasmforge",
+  "version": "1.0.0",
+  "description": "Forge: a tiny language that compiles to WebAssembly, with a step-through stack and memory debugger.",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p .",
+    "test": "tsc -p . && node --test tests/*.test.mjs"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "typescript": "^7.0.2"
+  }
+}

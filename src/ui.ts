@@ -71,13 +71,40 @@ function drawFromMemory(buf: ArrayBuffer) {
   ctx.putImageData(img, 0, 0);
 }
 function iterations() { return Number(($("iters") as HTMLInputElement).value); }
-function renderWasm() {
-  if (!exportsObj || !exportsObj.render) return;
-  const t0 = performance.now();
-  exportsObj.render(W, H, view.cx, view.cy, view.scale, iterations());
-  const ms = performance.now() - t0;
-  drawFromMemory((exportsObj.memory as WebAssembly.Memory).buffer);
-  $("mandel-info").textContent = `Rendered ${W}×${H} in ${ms.toFixed(1)} ms by compiled WebAssembly, zoom ${(HOME.scale / view.scale).toFixed(1)}×. Click to zoom in, shift-click to zoom out.`;
+// Native execution runs in a Worker so a runaway program cannot freeze the page.
+const WORKER_SRC = `onmessage = async (e) => {
+  const { bytes, args, runs } = e.data;
+  try {
+    const { instance } = await WebAssembly.instantiate(bytes, {});
+    const ex = instance.exports; const times = [];
+    for (let k = 0; k < runs; k++) { const t = performance.now(); ex.render(...args); times.push(performance.now() - t); }
+    const buf = ex.memory.buffer.slice(0, args[0] * args[1] * 4);
+    postMessage({ ok: true, times, buf }, [buf]);
+  } catch (err) { postMessage({ ok: false, error: String(err && err.message || err) }); }
+};`;
+let nativeBusy = false;
+function runNative(runs: number, limitMs: number): Promise<{ times: number[]; buf: ArrayBuffer }> {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(new Blob([WORKER_SRC], { type: "text/javascript" }));
+    const w = new Worker(url);
+    const done = () => { clearTimeout(timer); w.terminate(); URL.revokeObjectURL(url); nativeBusy = false; };
+    const timer = setTimeout(() => { done(); reject(new Error(`stopped after ${limitMs / 1000} s: render did not finish (infinite loop?)`)); }, limitMs);
+    w.onmessage = (e) => { done(); e.data.ok ? resolve(e.data) : reject(new Error(e.data.error)); };
+    w.onerror = (e) => { done(); reject(new Error(e.message || "worker failed")); };
+    nativeBusy = true;
+    w.postMessage({ bytes: compiled!.bytes, args: [W, H, view.cx, view.cy, view.scale, iterations()], runs });
+  });
+}
+function showNativeError(e: unknown) {
+  $("mandel-info").textContent = "Native run failed: " + (e as Error).message;
+}
+async function renderWasm() {
+  if (!exportsObj || !exportsObj.render || !compiled || nativeBusy) return;
+  try {
+    const r = await runNative(1, 5000);
+    drawFromMemory(r.buf);
+    $("mandel-info").textContent = `Rendered ${W}×${H} in ${r.times[0].toFixed(1)} ms by compiled WebAssembly, zoom ${(HOME.scale / view.scale).toFixed(1)}×. Click to zoom in, shift-click to zoom out.`;
+  } catch (e) { showNativeError(e); }
 }
 // The same algorithm written directly in JavaScript, for the speed comparison.
 function jsRender(out: Uint32Array, w: number, h: number, cx: number, cy: number, scale: number, max: number) {
@@ -89,12 +116,14 @@ function jsRender(out: Uint32Array, w: number, h: number, cx: number, cy: number
   }
 }
 async function raceJs() {
-  if (!exportsObj || !exportsObj.render) return;
+  if (!exportsObj || !exportsObj.render || !compiled || nativeBusy) return;
   const best = (f: () => void) => { let m = Infinity; for (let k = 0; k < 3; k++) { const t = performance.now(); f(); m = Math.min(m, performance.now() - t); } return m; };
-  const wasmMs = best(() => exportsObj!.render(W, H, view.cx, view.cy, view.scale, iterations()));
+  let r;
+  try { r = await runNative(3, 10000); } catch (e) { showNativeError(e); return; }
+  const wasmMs = Math.min(...r.times);
   const out = new Uint32Array(W * H);
   const jsMs = best(() => jsRender(out, W, H, view.cx, view.cy, view.scale, iterations()));
-  const mem = new Uint32Array((exportsObj.memory as WebAssembly.Memory).buffer, 0, W * H);
+  const mem = new Uint32Array(r.buf, 0, W * H);
   let diff = 0;
   for (let i = 0; i < out.length; i++) if (out[i] !== mem[i]) diff++;
   $("mandel-info").textContent = `Best of 3: WebAssembly ${wasmMs.toFixed(1)} ms, plain JavaScript ${jsMs.toFixed(1)} ms. Pixels that differ: ${diff} of ${W * H}. (Modern JS engines are fast too; this is a sanity check, not a benchmark claim.)`;
